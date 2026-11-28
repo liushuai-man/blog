@@ -1,59 +1,74 @@
 ---
-title: 从一次计算请求理解 HTTP 和 gRPC
+title: 网关、Agent 和计算器如何通过 gRPC 通信
 published: 2026-11-21
-description: 用浏览器、Gateway、Agent 和计算器服务走完一次调用，拆解 HTTP 与 gRPC 的分层关系，以及流式回复的断线、取消、超时和去重。
+description: 从一道乘法题认识 gRPC 服务之间如何传递请求、结果和进度，以及什么时候值得拆成独立服务。
 tags: ['HTTP', 'HTTP/2', 'gRPC', 'Protobuf', 'SSE', 'AI Agent']
 category: 架构
-draft: true
+draft: false
 ---
 
-在 Naxixi Agent 的工作台里输入「请用计算器求 178 × 349」，页面先显示工具正在执行，接着出现计算结果 `62122`，最后逐段显示助手回复。在浏览器开发者工具里，能看到提交对话的 HTTP 请求和一条持续接收数据的连接。计算器的 gRPC 调用发生在服务端，从工具卡片和进程日志里可以核对它。
+想算 `178 × 349`，程序可以直接调用自己代码里的乘法函数。把计算器单独启动后，原来的程序就得先找到它，发一条「把 178 和 349 相乘」的**请求**，再等它回一条「结果是 62122」的**响应**。
 
-沿着这次请求往下看，可以把几个容易混在一起的问题分开。HTTP 决定一轮请求和响应如何表达。gRPC 让客户端按类型明确的方法调用远端服务。SSE 让浏览器从一条 HTTP 响应中持续接收事件。它们在同一条业务链路上各有位置。
+## 先认识几个词
 
-## 从浏览器到计算器经过哪几跳
+- **进程**是一份正在运行的程序。一台电脑可以同时运行多个进程。
+- **服务和接口**。服务是一组供其他程序使用的功能。接口是双方的约定，说明能做什么、要给什么参数、会收到什么结果。比如计算器提供 `Calculate`，接收运算符和两个数，返回一次计算的结果。
+- **客户端和服务端**。谁发出请求，谁就是这次调用的客户端。谁接收请求并执行，谁就是服务端。同一个程序在不同调用里可以扮演不同角色。
+- **RPC 和 gRPC**。像调用函数一样，请另一个进程执行某个操作，叫远程过程调用（RPC）。gRPC 是实现这种调用的一套工具，负责通过网络发请求、收响应。两个进程可以都跑在同一台电脑上。
 
-用 Gateway 入口打开工作台时，浏览器连接本机的 `8081`。这次计算会穿过三个各自启动的服务进程。
+## 三个进程，两段 gRPC
 
-| 调用方向 | 这一跳使用什么 | 接收方负责什么 |
-| --- | --- | --- |
-| 浏览器 → Gateway | HTTP。提交和查询通常用 JSON，订阅用 SSE | 校验工作台访问权限，将浏览器请求映射成 Agent RPC |
-| Gateway → Agent | gRPC，默认目标为本机 `50051` | 受理对话、编排模型与工具、保存消息和执行状态 |
-| Agent → 工具执行服务 | gRPC，默认目标为本机 `50052` | 执行计算器运算，返回结果或明确的错误 |
+在 Naxixi Agent 的本地示例里，**Gateway（网关）**是浏览器访问的入口。浏览器和网关按 **HTTP** 的规则发请求和回响应。网关收到请求后去调用 **Agent**，也就是负责处理用户请求、报告进度的程序。Agent 接到请求时是服务端，随后又作为客户端去调用计算器。
 
-浏览器提交的是自然语言。模型给出计算器名称和参数后，Agent 校验这些参数，通过 gRPC 请求工具进程。工具进程只关心操作符与两个数。Agent 保存工具结果，再把它交给模型，由模型整理成最终回答。
+图里的 **JSON** 是一种文本数据格式，网关用它把任务编号等信息回给浏览器。**SSE（服务端发送事件）**适合持续更新进度。浏览器发一次请求，网关就在同一条 HTTP 响应里陆续发来「开始了」「算完了」这样的通知。
 
-看源码时，可以从 `agent_service/`、`gateway_service/` 和 `tool_execution_service/` 各自的 `main.py` 找到进程入口。Agent 进程内部还注册了 `PingService`、`ChatService` 和 `ConversationService` 等接口。进程决定部署和运行边界，`.proto` 中的 `service` 决定一组可以远程调用的方法。
+图里的 `8081`、`50051`、`50052` 是**端口号**，用来区分同一台电脑上接收请求的服务。沿实线能看到请求往哪发，沿虚线能看到结果怎么回来。
 
-## HTTP 和 gRPC 分别解决什么问题
+![浏览器用 HTTP 请求网关并接收 SSE 事件。网关通过 gRPC 调用 Agent，Agent 通过 gRPC 请求独立的计算器。实线表示请求，虚线表示返回。](./images/topology-handdrawn.png)
 
-### HTTP 表达请求与响应的含义
+## Agent 如何请求计算器
 
-以工作台的 Ping 为例，下面用 HTTP/1.1 的文本形式写出请求和响应的关键部分。
+1. **找到计算器。** Agent 按启动配置连接 `127.0.0.1:50052`。前半段地址指本机，后半段端口指向计算器进程。客户端为这个地址创建连接通道，后续调用可以复用它。
+2. **按约定提出请求。** 两边提前用一份 `.proto` 文件约定接口。计算方法叫 `Calculate`，要提供运算符和两个数，结果会是计算值或计算错误。根据这份文件生成的**客户端代理（stub）**给 Agent 提供一个像本地函数一样的调用入口。
+3. **把请求送过去。** Agent 交出「乘法、178、349」后，**Protobuf** 按接口里约定的字段把参数编码成一串字节。gRPC 用 **HTTP/2**（HTTP 的一个版本）发出请求，请求里包含服务名、方法名和这些字节。计算器据此找到要执行的操作，并把字节读回运算参数。
+4. **沿同一次调用返回结果。** 计算器算出 `62122`，按同一份接口约定把结果编码回传。Agent 收到并读出结果。这种一条请求对应一条结果消息的方式叫**一元 RPC**。 [gRPC 核心概念](https://grpc.io/docs/what-is-grpc/core-concepts/)
 
-```http
-GET /api/v1/ping HTTP/1.1
-Host: 127.0.0.1:8081
-Authorization: Bearer <本地访问凭据>
+一条 HTTP/2 连接可以同时承载多次调用，每次调用占用一条有自己编号的**流**。如果 Agent 同时发出两道算题，两次计算就可以共用一条连接，各自等到对应的结果。 [gRPC over HTTP/2 协议](https://github.com/grpc/grpc/blob/master/doc/PROTOCOL-HTTP2.md) · [RFC 9113](https://www.rfc-editor.org/rfc/rfc9113.html#section-5)
 
-HTTP/1.1 200 OK
-Content-Type: application/json
-X-Request-Id: <请求追踪编号>
+## 网关怎样接收 Agent 的进度
 
-{"message":"pong","service":"naxixi-agent","timestamp":1795250000}
-```
+网关到 Agent 用的是另一条连接，传递请求的原理相同。它需要两种返回方式。
 
-`GET` 表达读取语义，路径指定目标，响应状态码和正文表示这次操作的结果。`application/json` 告诉客户端怎样解释正文。换成 HTTP/2，同样的 HTTP 方法、状态码和字段仍有相同语义，线上通过帧和流传输。一条连接可以交错承载多个请求和响应，这种能力叫多路复用。 [RFC 9110 HTTP 语义](https://www.rfc-editor.org/rfc/rfc9110.html) · [RFC 9113 HTTP/2 流与多路复用](https://www.rfc-editor.org/rfc/rfc9113.html#section-5)
+- **提交，一问一答。** 网关调用 `SubmitTurn`，Agent 回一条「已受理」，里面有这次任务的编号。网关把编号连同 HTTP `202 Accepted` 一起返回给浏览器。
+- **订阅，一问多答。** 浏览器拿任务编号发起订阅。网关调用一次 `SubscribeOperation`，Agent 沿同一条 gRPC 流陆续发出「计算开始」「计算完成」等事件。这种一次请求可以接收多条响应消息的方式叫**服务端流式 RPC**。
 
-JSON 是一种消息表示格式。REST 是一种组织接口的设计风格，比如用 `GET /operations/{id}` 读取某个执行资源。协议、正文编码和接口风格可以分别选择。这个项目对浏览器用 HTTP 路径表达语义，对内部工具调用用方法名表达意图。
+Agent 的 gRPC 事件流到网关为止。网关收到一条就把它写成一条 SSE 事件，继续送给浏览器。 [HTML 标准：SSE](https://html.spec.whatwg.org/multipage/server-sent-events.html#server-sent-events)
 
-### gRPC 把远程调用写成带类型的方法
+## 调用失败时看哪一层
 
-工具服务的 `.proto` 契约有这样一段。为便于阅读，这里摘出服务定义和请求类型。
+收到 HTTP `200` 后，还要看 gRPC 报告的调用状态（`grpc-status`）。比如 Agent 等计算器超过约定的 3 秒，这次调用会以超时结束。计算器收到除零请求时，可以正常回包并说明「除数为零」。前者是 **调用失败**，后者是 **调用成功，响应里报告了计算错误**。
+
+网关还会把服务之间的调用结果转换成 HTTP 响应。比如在回复浏览器前发现 Agent 不可用，网关会回 HTTP `503`。因此排查时先确认错误发生在哪一段，再看是调用出错，还是结果本身有问题。
+
+## 为什么这样拆，什么时候值得用
+
+网关负责接入浏览器，Agent 负责组织任务，计算器负责运算。三部分可以各自修改和部署。比如计算器换一种算法，只要接受同样的参数并按原来的约定返回结果，Agent 的调用方式就能沿用。
+
+- **多个程序要用同一种能力。** 网页后台和定时批处理都要转换文件时，可以共用一个转换服务。转换量增加时，资源可以单独加在这个服务上。
+- **独立执行的任务需要持续回报进度。** 例如生成大报表。执行服务可以在一次订阅中依次发出「读取数据」「生成报表」「可以下载」，网关再把进度逐条转给页面。
+
+拆成独立服务会增加网络调用，也会多出需要部署和排查的进程。像这道乘法题，如果只在一个程序里用，直接调用函数就够了。
+
+## 附录 · gRPC 代码和本地配置
+
+<details>
+<summary>展开查看接口、Python 调用和配置对照</summary>
+
+下面的片段来自 Naxixi Agent 的本地版本（`bb2a99e`），对应正文里 Agent 调用计算器的那段通信。Python 片段放在异步函数内，省略了导入和进程关闭逻辑。
+
+**1. 约定接口**
 
 ```proto
-package naxixi.v1;
-
 service ToolExecutionService {
   rpc Calculate(CalculateRequest) returns (CalculateResponse);
 }
@@ -65,63 +80,52 @@ message CalculateRequest {
 }
 ```
 
-客户端和服务端通过代码生成得到消息类型与接口。客户端的 **stub** 是本地代理，调用它的 `Calculate` 方法时，gRPC 运行时会编码请求、送到远端，并把响应解码成类型化对象。Protobuf 用字段编号识别字段，所以修改契约时要保持已分配编号的含义，删除字段后应保留其编号。样例用十进制字符串表示操作数，避免在这一跳转换成浮点数。 [gRPC 核心概念](https://grpc.io/docs/what-is-grpc/core-concepts/) · [Protobuf 字段编号](https://protobuf.dev/programming-guides/proto3/#assigning-field-numbers)
+这段 `.proto` 约定一次请求带一个运算符和两个数。完整接口里的 `CalculateResponse` 会带计算值或计算错误。在项目根目录运行 `uv run python scripts/generate_proto.py`，可生成消息类型、客户端代理和服务端注册函数。
 
-这个项目的原生 gRPC 调用承载在 HTTP/2 上。调用 `Calculate` 时，路径是 `/naxixi.v1.ToolExecutionService/Calculate`。gRPC 在 HTTP/2 的数据流中放入带长度的消息，在尾部字段中报告 `grpc-status`。排查原生 RPC 时，HTTP `200` 和 `grpc-status` 要分别看。前者属于 HTTP 响应，后者表达 RPC 的最终状态。 [gRPC over HTTP/2 协议](https://github.com/grpc/grpc/blob/master/doc/PROTOCOL-HTTP2.md)
+**2. 计算器端注册方法并监听端口**
 
-RPC 成功返回以后，还要读懂响应里的业务结果。计算器可以正常收到请求，并用响应里的 `error` 字段报告除零。客户端等到 deadline 仍收不到结果时，gRPC 则以 `DEADLINE_EXCEEDED` 结束调用，由 Agent 转成 `TOOL_TIMEOUT`。这两个错误出现在不同层。 [gRPC 状态码](https://grpc.io/docs/guides/status-codes/)
-
-## 单次请求、流式响应和后台任务
-
-先问一次调用要交换多少条**业务消息**。在 gRPC 中，`.proto` 里的 `stream` 关键字说明哪一侧能发送多条消息。
-
-| 模式 | 客户端 → 服务端 | 服务端 → 客户端 | 适用场景 |
-| --- | --- | --- | --- |
-| 一元 RPC | 一条请求 | 一条响应 | Ping、查询状态、计算器求值 |
-| 服务端流 | 一条请求 | 多条消息 | 订阅执行事件、逐批返回数据 |
-| 客户端流 | 多条消息 | 一条响应 | 分批提交记录，结束时返回汇总 |
-| 双向流 | 多条消息 | 多条消息 | 双方都需要持续交互，例如实时语音 |
-
-一元 RPC 的客户端也可以用 `await` 异步等待。这里的异步描述调用代码怎样在等待 I/O 时让出执行权，表中的流描述调用双方交换的消息数量。 [gRPC 四种调用模式](https://grpc.io/docs/what-is-grpc/core-concepts/#service-definition)
-
-后台任务还多了一个生命周期问题。Agent 可以先确认一轮对话已被受理，再继续生成答案。此时提交与订阅是两次独立请求，后台执行有自己的编号和终态。只需要偶尔看状态时，可以用 HTTP 轮询。需要随时看到服务端事件时，可以开 SSE。浏览器和服务端在同一连接上都需要持续发消息时，可以考虑 WebSocket。 [RFC 9110 关于 202 Accepted](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.3.3) · [SSE 规范](https://html.spec.whatwg.org/multipage/server-sent-events.html) · [WebSocket 协议](https://www.rfc-editor.org/rfc/rfc6455.html)
-
-## 一次流式回复怎样走到浏览器
-
-1. 浏览器调用 `POST /api/v1/threads/{thread_id}/turns`。Gateway 调用 Agent 的一元 RPC `SubmitTurn`。Agent 把用户消息、执行和提交记录写入数据库后，Gateway 返回 HTTP `202 Accepted` 和 `operation_id`。这是受理回执，答案还在生成。
-2. 浏览器带上执行编号调用 `GET /api/v1/operations/{operation_id}/events?after_seq=0`。Gateway 先查询这项执行，再通过服务端流 RPC `SubscribeOperation` 订阅事件。
-3. 模型请求计算器时，Agent 发布 `tool.started`，向工具进程完成一次 `Calculate` 调用，保存结果并发布 `tool.completed`。随后 Agent 把结果交回模型。模型逐段输出的文本对应 `assistant.delta` 事件。
-4. Gateway 把每条 gRPC 事件转换成 `text/event-stream` 响应体里的一个 SSE 帧。浏览器读取这些事件来更新工具卡片和回复。Agent 保存最终消息和执行状态后，发布 `operation.completed`。
-
-下例是一条文本增量，执行编号与消息编号均为示意。每条事件以空行结束。
-
-```text
-id: 17
-event: assistant.delta
-data: {"schema_version":1,"operation_id":"示例执行","thread_id":"示例会话","seq":17,"event":"assistant.delta","payload":{"message_id":"示例消息","text":"62122"}}
-
+```python
+server = grpc.aio.server()
+tool_execution_pb2_grpc.add_ToolExecutionServiceServicer_to_server(
+    ToolExecutionServicer(delay_seconds=0), server
+)
+server.add_insecure_port("127.0.0.1:50052")
+await server.start()
+await server.wait_for_termination()
 ```
 
-浏览器的工作是按 SSE 规则解析帧，再把同一消息的增量拼起来。一次网络读取可能只拿到半行，也可能拿到多个事件。这个工作台使用带 `Authorization` 的 `fetch` 读取响应体，并自行保存序号和处理重连。标准 `EventSource` 也使用 SSE 帧格式，并在自身的重连流程中处理 `Last-Event-ID`。 [HTML 标准 SSE 帧与重连](https://html.spec.whatwg.org/multipage/server-sent-events.html#server-sent-events)
+`ToolExecutionServicer` 是项目里实现 `Calculate` 的类。收到请求时，它读取运算参数，调用计算函数，再封装成 `CalculateResponse`。
 
-## 断线、取消、超时和重复提交怎么处理
+**3. Agent 端连接并发送请求**
 
-**断线时恢复观察。** 浏览器关闭订阅连接后，Agent 已受理的执行继续运行。重连时用原 `operation_id` 和最后处理的 `seq` 读取后续事件，并用序号去重。如果错过终态，可以查询 `GET /api/v1/operations/{id}` 和会话历史。这里的事件重放依赖 Agent 进程的有限缓冲，最终消息和状态从数据库读取。SSE 的 HTTP `200` 表示订阅已建立，执行结果由终态事件或状态查询确认。
+```python
+async with grpc.aio.insecure_channel("127.0.0.1:50052") as channel:
+    stub = tool_execution_pb2_grpc.ToolExecutionServiceStub(channel)
+    reply = await stub.Calculate(
+        tool_execution_pb2.CalculateRequest(
+            operator="multiply", left_operand="178", right_operand="349"
+        ),
+        timeout=3,
+    )
+    print(reply.value)  # 62122
+```
 
-**停止时改变执行状态。** 工作台的「停止」按钮调用 `POST /api/v1/operations/{id}/cancel`。Agent 处理停止请求、取消在途的模型调用或工具 RPC，保存已生成的内容，并返回当前权威状态。生成先完成时，查询仍会读到已完成状态。涉及外部写入时，取消前已经发生的副作用需要业务层单独处理。 [gRPC 取消语义](https://grpc.io/docs/what-is-grpc/core-concepts/#cancelling-an-rpc)
+计算只等一条回复，直接用 `await`。网关订阅 Agent 的进度时，用 `async for` 逐条读取 `SubscribeOperation` 返回的事件流，再转成 SSE。
 
-**超时时明确等待预算。** Agent 可以给计算器 RPC 设置 3 秒的 deadline，表示这次调用最多愿意等待到什么时间。验收中，工具服务配置了 4 秒演示延时，客户端约在 3 秒报告 `TOOL_TIMEOUT`。Agent 把错误保存成工具结果，交给模型生成后续回复。因此同一次执行里，工具卡片可以显示超时，而最终回复仍能正常完成。 [gRPC Deadline 指南](https://grpc.io/docs/guides/deadlines/)
+**4. 对照三方配置**
 
-**提交结果未知时复用幂等键。** 浏览器可能因断线没看到 `202`，数据库里却已经有这次执行。显式重试时带上原来的正文和请求体 `request_id`，Agent 可以认出同一次提交并返回原执行。复用同一个键但更改参数会返回冲突。
+| 配在哪个进程 | 环境变量 | 默认值或本例值 |
+| --- | --- | --- |
+| 网关对浏览器监听 | `NAXIXI_GATEWAY_PORT` | `8081` |
+| 网关连接 Agent | `NAXIXI_AGENT_GRPC_TARGET` | `127.0.0.1:50051` |
+| Agent 对网关监听 | `NAXIXI_GRPC_PORT` | `50051` |
+| Agent 连接计算器 | `NAXIXI_TOOL_EXECUTION_TARGET` | 默认空，本例设为 `127.0.0.1:50052` |
+| 计算器对 Agent 监听 | `NAXIXI_TOOL_EXECUTION_PORT` | `50052` |
 
-排查时按编号找对应层。打开浏览器开发者工具的 Network，查看 `/api/v1/ping` 响应头里的 `x-request-id`，再用同一个值在 Agent 日志里找到 `/naxixi.v1.PingService/Ping`，就能确认 Gateway 确实发起了这次 RPC。
+监听端口与调用方的目标地址要对应。例如，计算器改用 `50053`，Agent 就把目标改为 `127.0.0.1:50053`。网关到 Agent 的单次 RPC 默认最多等 30 秒，由 `NAXIXI_GATEWAY_RPC_TIMEOUT_SECONDS` 设置。Agent 到计算器的单次 RPC 默认最多等 3 秒，由 `NAXIXI_TOOL_TIMEOUT_SECONDS` 设置。
 
-| 编号 | 用来追踪什么 |
-| --- | --- |
-| 请求头 `x-request-id` | 一次 HTTP 请求及其 Gateway 到 Agent 的 gRPC 调用 |
-| 请求体 `request_id` | 一次提交意图，重试时用于去重 |
-| `operation_id` | 后台执行，用于查询、订阅和停止 |
-| `call_id` | 将一次工具请求与结果配对 |
-| `seq` | 同一执行中的事件位置，重连时用作游标 |
+已有源码并准备好网页工作台、数据库、Agent 身份和模型配置时，可以在三个终端依次运行 `uv run naxixi-tools`、`uv run naxixi-grpc` 和 `uv run naxixi-gateway`。运行 Agent 命令前，在同一个 PowerShell 终端执行 `$env:NAXIXI_TOOL_EXECUTION_TARGET = "127.0.0.1:50052"`。
 
-想从代码里验证这条链路，可以先看 `gateway_service/http_app.py` 里的提交和订阅路由，再看 `gateway_service/agent_client.py` 发出的 RPC。工具调用则从 Agent 的 `infrastructure/tool_execution_client.py` 跟到 `tool_execution_service/grpc_server.py` 的 `Calculate` 方法。
+打开 `http://127.0.0.1:8081` 会经过网关。此时让 Agent 调用计算器，走的就是正文中的两段 gRPC 链路。打开 `http://127.0.0.1:8080` 则进入 Agent 自带的工作台。默认访问凭据分别在 `.local/gateway-token` 和 `.local/http-token`。
+
+</details>

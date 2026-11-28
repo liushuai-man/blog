@@ -1,0 +1,13 @@
+{
+  "article": "src/content/posts/http-grpc-service-communication/index.md",
+  "method": "拓扑图在原白底黑线 SVG 基础上手工重绘，使用 Sharp 以 144 DPI 导出 PNG。",
+  "source": "Naxixi Agent bb2a99e 的 conversation.proto、tool_execution.proto、网关 HTTP 路由与本地开发说明。",
+  "assets": [
+    {
+      "svg": "src/content/posts/http-grpc-service-communication/images/topology-handdrawn.svg",
+      "png": "src/content/posts/http-grpc-service-communication/images/topology-handdrawn.png",
+      "usage": "正文引用 PNG，SVG 为可编辑源图。",
+      "changes": "沿用纵向拓扑，聚焦独立服务之间的两段 gRPC 通信。分别标明 ConversationService 的一元与服务端流接口、ToolExecutionService 的计算请求与返回，以及浏览器侧的 HTTP 和 SSE。"
+    }
+  ]
+}
