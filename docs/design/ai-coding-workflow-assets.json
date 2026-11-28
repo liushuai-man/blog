@@ -1,0 +1,19 @@
+{
+  "article": "src/content/posts/ai-coding-workflow/index.md",
+  "date": "2026-11-28",
+  "source": "内置 imagegen 根据文章中的工作流程生成示意图。视觉参考为博客 Orca 文章的白底黑笔配图。",
+  "assets": [
+    {
+      "path": "src/content/posts/ai-coding-workflow/images/cover.png",
+      "prompt": "Use case: illustration-story. Wide landscape 16:9 cover for a Chinese engineering blog. Pure white #FFFFFF backdrop edge to edge, only black fineliner pen, sparse slightly imperfect hand sketch. Very large clear centrally aligned handwritten title exactly “元工作空间”, accurate simplified Chinese. Under it a small composition of an open notebook with blank short horizontal strokes, two outline folders and one checklist with simple checkboxes, with a couple of neat hand-drawn connector strokes. Keep title and composition within the central 68% for cropping. Very generous white margins. No other text, no color, gray fill, gradients, shadow, paper texture, logo, watermark or product UI."
+    },
+    {
+      "path": "src/content/posts/ai-coding-workflow/images/workspace-layers.png",
+      "prompt": "Use case: infographic-diagram. Asset for a Chinese engineering blog. Landscape 3:2 canvas. Pure white #FFFFFF backdrop edge to edge, only thin black fineliner ink, sparse hand-drawn outlines, natural slight wobble, obviously legible large handwritten labels, generously spaced. No grayscale areas, fills, gradients, shadows, paper texture, color, logo, watermark or extraneous text. High stroke clarity at mobile widths. Draw exactly two side-by-side large simple outlined containers, centered. The left container is labeled exactly “元工作区” above three short handwritten labels inside, on separate lines: “规则”, “计划”, “契约”. The right container is labeled exactly “代码仓库” above just two short handwritten labels inside on separate lines: “实现”, “测试”. A single simple arrow points from the left box to the right box, with no arrow label. A tiny outline page icon to the left of each stack, if there is room. Keep equal side margins and no extra title. Set all characters to match the specified Chinese exactly."
+    },
+    {
+      "path": "src/content/posts/ai-coding-workflow/images/task-handoff.png",
+      "prompt": "Use case: infographic-diagram. Asset for a Chinese engineering blog. Landscape 3:2 canvas. Pure white #FFFFFF backdrop edge to edge, only thin black fineliner ink, sparse hand-drawn outlines, natural slight wobble, obviously legible large handwritten labels, generously spaced. No grayscale areas, fills, gradients, shadows, paper texture, color, logo, watermark or extraneous text. High stroke clarity at mobile widths. Draw exactly four large outlined boxes linked clockwise by three single-headed arrows, a roomy 2-by-2 layout. Top-left box label exactly “任务卡”. Top-right box label exactly “独立实现”. Bottom-right box label exactly “独立审查”. Bottom-left box label exactly “验收与交付”. The only arrows: top-left → top-right, top-right ↓ bottom-right, bottom-right → bottom-left with the arrow pointing LEFT. No arrow from bottom-left to top-left. Labels centered, approximately the same large size. No tiny icons, title, other text, extra lines, numbers or arrows. Exact simplified Chinese characters."
+    }
+  ]
+}
