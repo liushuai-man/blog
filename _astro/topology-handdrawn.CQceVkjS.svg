@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 835" width="780" height="835" role="img" aria-labelledby="title desc">
+  <title id="title">三个独立服务怎样通信</title>
+  <desc id="desc">浏览器通过 HTTP 访问 Gateway，接收 JSON 响应或 SSE 事件。Gateway 通过 gRPC 调用 Agent 的 ConversationService。SubmitTurn 返回一次 TurnSubmission，SubscribeOperation 返回 OperationEvent 流。Agent 通过 gRPC 调用计算器的 ToolExecutionService.Calculate，接收一次 CalculateResponse。图中的端口为本地默认值。</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#111"/>
+    </marker>
+    <filter id="rough" x="-6%" y="-6%" width="112%" height="112%">
+      <feTurbulence type="fractalNoise" baseFrequency=".017" numOctaves="2" seed="7"/>
+      <feDisplacementMap in="SourceGraphic" scale="1.3" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+  </defs>
+
+  <rect width="780" height="835" fill="#fff"/>
+
+  <g fill="none" stroke="#111" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
+    <g filter="url(#rough)">
+      <rect x="220" y="86" width="340" height="59" rx="16"/>
+      <rect x="220" y="245" width="340" height="64" rx="16"/>
+      <rect x="220" y="465" width="340" height="98" rx="16"/>
+      <rect x="220" y="700" width="340" height="98" rx="16"/>
+    </g>
+    <g marker-end="url(#arrow)">
+      <path d="M 300 145 Q 298 194 300 245"/>
+      <path d="M 480 245 Q 482 195 480 145" stroke-dasharray="8 7"/>
+      <path d="M 300 309 Q 297 391 300 465"/>
+      <path d="M 480 465 Q 483 387 480 309" stroke-dasharray="8 7"/>
+      <path d="M 300 563 Q 302 631 300 700"/>
+      <path d="M 480 700 Q 478 632 480 563" stroke-dasharray="8 7"/>
+    </g>
+  </g>
+
+  <g font-family="KaiTi, STKaiti, Microsoft YaHei, sans-serif" fill="#111" text-anchor="middle">
+    <text x="390" y="53" font-size="39">三个独立服务怎样通信</text>
+    <g font-size="30">
+      <text x="390" y="125">浏览器</text>
+      <text x="390" y="287">Gateway :8081</text>
+      <text x="390" y="505">Agent :50051</text>
+      <text x="390" y="740">计算器 :50052</text>
+    </g>
+    <g font-family="Consolas, Liberation Mono, monospace" font-size="25">
+      <text x="390" y="540">ConversationService</text>
+      <text x="390" y="775">ToolExecutionService</text>
+      <text x="390" y="394" font-size="29">gRPC</text>
+      <text x="390" y="642" font-size="29">gRPC</text>
+      <g text-anchor="end">
+        <text x="278" y="367">SubmitTurn</text>
+        <text x="278" y="423">SubscribeOperation</text>
+        <text x="278" y="625">Calculate</text>
+      </g>
+      <g text-anchor="start">
+        <text x="503" y="367">TurnSubmission</text>
+        <text x="503" y="423">OperationEvent</text>
+        <text x="503" y="625">CalculateResponse</text>
+      </g>
+    </g>
+    <g font-size="26" text-anchor="end">
+      <text x="278" y="205">HTTP 请求</text>
+      <text x="278" y="660">运算请求</text>
+    </g>
+    <g font-size="26" text-anchor="start">
+      <text x="503" y="192">JSON 响应</text>
+      <text x="503" y="225">SSE 事件</text>
+      <text x="503" y="397">单条受理结果</text>
+      <text x="503" y="453">事件流</text>
+      <text x="503" y="660">计算值或业务错误</text>
+    </g>
+    <text x="390" y="824" font-size="22">图中标注的是默认本地端口</text>
+  </g>
+</svg>
