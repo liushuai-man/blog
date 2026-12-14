@@ -2,7 +2,12 @@
 import MainGridLayout from "@/layouts/MainGridLayout.astro";
 import ToolCard from "@/components/other/ToolCard.astro";
 import { tools } from "@/features/other/registry";
+import { Icon } from "astro-icon/components";
 const enabled = tools.filter((tool) => tool.enabled);
+const resources = [
+	{ title: "面试准备", href: "https://interview.niupro.cn/" },
+	{ title: "练习路线图", href: "https://owner.niupro.cn/practice/roadmap" },
+];
 ---
 <MainGridLayout title="喵喵屋" description="随手玩一会儿，探索声音与交互。">
 	<div class="flex flex-col gap-4">
@@ -10,5 +15,20 @@ const enabled = tools.filter((tool) => tool.enabled);
 			{enabled.map((tool) => <ToolCard tool={tool} />)}
 		</div>
 		{enabled.length === 0 && <p class="card-base p-6 text-75">小玩具正在休息，过段时间再来看看。</p>}
+		<nav aria-label="学习资源" class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,14rem),16rem))] gap-4">
+			{resources.map(({ title, href }) => (
+				<a href={href} target="_blank" rel="noopener noreferrer" data-no-swup
+					class="card-base flex items-center justify-between p-4 border border-(--line-divider) hover:border-(--primary) transition-colors focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-(--primary)">
+					<span>
+						<strong class="block text-lg text-90">{title}</strong>
+						<span class="text-sm text-50">{new URL(href).hostname}</span>
+						<span class="sr-only">（在新标签页打开）</span>
+					</span>
+					<span aria-hidden="true" class="grid size-9 place-items-center rounded-full bg-(--btn-regular-bg) text-(--primary)">
+						<Icon name="fa7-solid:arrow-up-right-from-square" class="text-sm" />
+					</span>
+				</a>
+			))}
+		</nav>
 	</div>
 </MainGridLayout>
